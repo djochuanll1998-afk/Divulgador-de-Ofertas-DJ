@@ -1,0 +1,18 @@
+services:
+  bot:
+    build: .
+    container_name: ml-whatsapp-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Forçam caminhos dentro do volume persistente (sobrescrevem o .env)
+      DB_PATH: /data/bot.db
+      AUTH_DIR: /data/auth_info_baileys
+      QUEUE_FILE: /data/products.json
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    volumes:
+      - bot-data:/data
+volumes:
+  bot-data:

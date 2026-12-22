@@ -10,8 +10,10 @@ ml-whatsapp-bot/
 ├── data/
 │   ├── products.example.json     # modelo da fila (copie para products.json)
 │   └── products.example.csv
+├── Dockerfile · docker-compose.yml · fly.toml
 └── src/
     ├── index.ts                      # bootstrap + graceful shutdown
+    ├── web/      server.ts + public/ (index.html, app.js)   # painel web
     ├── config/   env.ts, logger.ts
     ├── database/ sqlite.ts           # schema, migrations, repositórios
     ├── jobs/     campaign.job.ts     # pipeline, lock, quiet hours, jitter, rotação
@@ -20,6 +22,37 @@ ml-whatsapp-bot/
     ├── scripts/  list-groups.ts, ml-auth.ts, queue.ts
     └── utils/    helpers.ts, http.ts  # axios com retry exponencial + 401 refresh
 ```
+
+## 0. Painel web e execução em nuvem (qualquer navegador)
+
+O bot agora inclui um **painel web** protegido por senha (`WEB_PASSWORD`), acessível de qualquer navegador, inclusive no celular:
+
+- **QR Code do WhatsApp direto no navegador** (nada de terminal/SSH para parear) e botão para reparear;
+- escolher o **grupo de destino** numa lista (sem copiar JID);
+- **Pausar/retomar**, **enviar um agora**, ver status do último ciclo;
+- **Fila**: adicionar produto, colar lista em massa, remover; **prévia** da mensagem sem enviar;
+- **Histórico** de envios e **logs** de eventos.
+
+### Rodar localmente com Docker
+```bash
+cp .env.example .env        # preencha WEB_PASSWORD e as credenciais do Mercado Livre
+docker compose up -d --build
+# abra http://localhost:3000, entre com a senha, escaneie o QR e escolha o grupo
+```
+
+### Nuvem — Fly.io (volume persistente, região São Paulo)
+```bash
+fly launch --no-deploy --copy-config      # use o fly.toml incluído; troque o nome do app
+fly volumes create bot_data --region gru --size 1
+fly secrets set WEB_PASSWORD='sua-senha-longa' ML_CLIENT_ID=... ML_CLIENT_SECRET=... ML_REFRESH_TOKEN=... SOURCE_MODE=QUEUE
+fly deploy
+fly open                                   # painel em https://<app>.fly.dev
+```
+Railway/Render/VPS: use o `Dockerfile`, defina as mesmas variáveis e **anexe um volume/disco persistente em `/data`** (sem ele a sessão do WhatsApp e o SQLite se perdem a cada deploy). Mantenha **1 única instância**.
+Em VPS próprio, coloque um proxy HTTPS (ex.: Caddy: `seudominio.com { reverse_proxy localhost:3000 }`) — o painel usa cookie `Secure` automaticamente atrás de HTTPS.
+
+> Segurança: exponha o painel somente com HTTPS e senha forte. Há bloqueio de 15 min após 5 tentativas erradas por IP, cookie HttpOnly/SameSite=Strict e CSP restritiva.
+> Arquivos de deploy (Dockerfile, compose, fly.toml) foram escritos mas **não executados** no ambiente onde o projeto foi gerado; faça o primeiro deploy acompanhando os logs.
 
 ## 1. Instalação e build
 

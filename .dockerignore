@@ -1,0 +1,7 @@
+node_modules
+dist
+.env
+.git
+auth_info_baileys
+data/*.db*
+README.md
