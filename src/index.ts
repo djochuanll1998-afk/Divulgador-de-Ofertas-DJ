@@ -97,9 +97,9 @@ app.post('/api/login',(req,res)=>{
  const supplied = String(req.body?.password || '');
  if (supplied.length !== WEB_PASSWORD.length || !crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(WEB_PASSWORD))) return res.status(401).json({error:'Senha inválida'});
  const sid=crypto.randomBytes(32).toString('hex'); sessions.add(sid);
- res.cookie('sid',sid,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:12*60*60*1000});res.json({ok:true});
+ res.setHeader('Set-Cookie', 'sid='+sid+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true});
 });
-app.post('/api/logout',(req,res)=>{const sid=req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith('sid='))?.slice(4);if(sid)sessions.delete(sid);res.clearCookie('sid');res.json({ok:true})});
+app.post('/api/logout',(req,res)=>{const sid=req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith('sid='))?.slice(4);if(sid)sessions.delete(sid);res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');res.json({ok:true})});
 app.get('/healthz',(_req,res)=>res.json({ok:true,whatsapp:waStatus}));
 app.get('/api/status',(_req,res)=>res.json({whatsapp:waStatus,qr:qrDataUrl,products:(db.prepare('SELECT COUNT(*) n FROM products WHERE active=1').get() as any).n,sent:(db.prepare('SELECT COUNT(*) n FROM sends WHERE status=?').get('sent') as any).n,paused:setting('paused','false')==='true',lastCycle}));
 app.get('/api/products',(_req,res)=>res.json(db.prepare('SELECT * FROM products ORDER BY id DESC').all()));
@@ -111,6 +111,7 @@ app.post('/api/products',(req,res)=>{
 });
 app.delete('/api/products/:id',(req,res)=>{db.prepare('UPDATE products SET active=0 WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.get('/api/agents',(_req,res)=>res.json(db.prepare('SELECT * FROM agents ORDER BY id DESC').all()));
+app.get('/api/groups',async(_req,res)=>{try{if(!sock||waStatus!=='conectado')return res.status(503).json({error:'WhatsApp desconectado'});const groups=await sock.groupFetchAllParticipating();res.json(Object.entries(groups).map(([jid,g]:any)=>({jid,name:g.subject||jid})));}catch(e){res.status(500).json({error:String(e)});}});
 app.post('/api/agents',(req,res)=>{const name=String(req.body?.name||'').trim().slice(0,80),jid=String(req.body?.group_jid||'').trim();if(!name||!/^\d{5,25}-\d{5,25}@g\.us$/.test(jid))return res.status(400).json({error:'Nome ou JID de grupo inválido.'});try{db.prepare('INSERT INTO agents(name,group_jid) VALUES(?,?)').run(name,jid);res.json({ok:true})}catch{res.status(409).json({error:'Grupo já cadastrado.'})}});
 app.post('/api/agents/:id/toggle',(req,res)=>{db.prepare('UPDATE agents SET enabled=1-enabled WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.get('/api/history',(_req,res)=>res.json(db.prepare('SELECT * FROM sends ORDER BY id DESC LIMIT 50').all()));
@@ -156,7 +157,7 @@ async function sendProduct(agent:any,product:any){
  const title=String(item.title||'Produto Mercado Livre').slice(0,180);
  const slogan=templates[Math.floor(Math.random()*templates.length)];
  const message=[slogan,'',\`* \${title}*\` ,old>price?\`De: ~\${money(old)}~\`:'',\`Por: *\${money(price)}*\`,discount?\`🔥 \${discount}% de desconto\`:'',item.shipping?.free_shipping?'🚚 *Frete grátis*':'', '',product.affiliate_link,'','_Preço e disponibilidade podem mudar sem aviso._'].filter(Boolean).join('\\n');
- const recent=db.prepare('SELECT sent_at FROM sends WHERE item_id=? ORDER BY id DESC LIMIT 1').get(product.item_id) as any;
+ const recent=db.prepare('SELECT sent_at FROM sends WHERE item_id=? AND agent_id=? ORDER BY id DESC LIMIT 1').get(product.item_id,agent.id) as any;
  if(recent&&Date.now()-new Date(recent.sent_at+'Z').getTime()<COOLDOWN_DAYS*86400000)throw new Error('Produto em período de cooldown.');
  if(waStatus!=='conectado'||!sock)throw new Error('WhatsApp não está conectado.');
  await sock.sendPresenceUpdate('composing',agent.group_jid);await new Promise(r=>setTimeout(r,2000+Math.random()*2000));await sock.sendPresenceUpdate('paused',agent.group_jid);
