@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS sends (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS web_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 `);
 const writeLog = (level: string, message: string) => {
@@ -81,7 +82,7 @@ app.use((req,res,next) => {
   else db.prepare('DELETE FROM web_sessions WHERE token_hash=?').run(tokenHash);
  }
  if (req.path === '/healthz') return next();
- if (req.path === '/login' || req.path === '/api/login') return next();
+ if (req.path === '/login' || req.path === '/api/login' || req.path === '/oauth/callback') return next();
  if (!(req as any).authed) return req.path.startsWith('/api/') ? res.status(401).json({error:'Não autenticado'}) : res.redirect('/login');
  next();
 });
@@ -138,6 +139,28 @@ app.post('/api/logout',(req,res)=>{
  if(sid&&/^[a-f0-9]{64}$/i.test(sid)) db.prepare('DELETE FROM web_sessions WHERE token_hash=?').run(crypto.createHash('sha256').update(sid).digest('hex'));
  res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));
  res.json({ok:true});
+});
+app.get('/api/ml/authorize',(_req,res)=>{
+ const clientId=process.env.ML_CLIENT_ID||'',redirectUri=process.env.ML_REDIRECT_URI||'';
+ if(!clientId||!redirectUri)return res.status(400).json({error:'Configure ML_CLIENT_ID e ML_REDIRECT_URI no ambiente.'});
+ const state=crypto.randomBytes(24).toString('hex');
+ db.prepare('INSERT INTO oauth_states(state,expires_at) VALUES(?,?)').run(state,Date.now()+10*60*1000);
+ db.prepare('DELETE FROM oauth_states WHERE expires_at<=?').run(Date.now());
+ const url=new URL('https://auth.mercadolivre.com.br/authorization');
+ url.searchParams.set('response_type','code');url.searchParams.set('client_id',clientId);url.searchParams.set('redirect_uri',redirectUri);url.searchParams.set('state',state);
+ res.json({url:url.toString()});
+});
+app.get('/oauth/callback',async(req,res)=>{
+ const code=String(req.query.code||''),state=String(req.query.state||'');
+ const valid=db.prepare('SELECT 1 FROM oauth_states WHERE state=? AND expires_at>?').get(state,Date.now());
+ db.prepare('DELETE FROM oauth_states WHERE state=?').run(state);
+ if(!code||!valid)return res.status(400).send('Autorização inválida ou expirada. Volte ao painel e tente novamente.');
+ try{
+  const response=await axios.post('https://api.mercadolibre.com/oauth/token',new URLSearchParams({grant_type:'authorization_code',client_id:process.env.ML_CLIENT_ID||'',client_secret:process.env.ML_CLIENT_SECRET||'',code,redirect_uri:process.env.ML_REDIRECT_URI||''}),{headers:{'content-type':'application/x-www-form-urlencoded'},timeout:20000});
+  setSetting('ml_access_token',response.data.access_token);setSetting('ml_refresh_token',response.data.refresh_token);setSetting('ml_token_expires',String(Date.now()+Number(response.data.expires_in||21600)*1000));
+  writeLog('info','Conta do Mercado Livre autorizada e tokens salvos com segurança no banco local.');
+  res.redirect('/');
+ }catch(error){const detail=axios.isAxiosError(error)?JSON.stringify(error.response?.data||error.message):String(error);writeLog('error','Falha no OAuth do Mercado Livre: '+detail);res.status(400).send('Não foi possível concluir a autorização do Mercado Livre. Confira as credenciais e a URL de redirecionamento no painel de desenvolvedores.');}
 });
 app.get('/healthz',(_req,res)=>res.json({ok:true,whatsapp:waStatus}));
 app.get('/api/status',(_req,res)=>res.json({whatsapp:waStatus,qr:qrDataUrl,products:(db.prepare('SELECT COUNT(*) n FROM products WHERE active=1').get() as any).n,sent:(db.prepare('SELECT COUNT(*) n FROM sends WHERE status=?').get('sent') as any).n,paused:setting('paused','false')==='true',lastCycle}));
