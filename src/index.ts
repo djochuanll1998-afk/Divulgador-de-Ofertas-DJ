@@ -111,7 +111,8 @@ app.post('/api/login',(req,res)=>{
  const attempt=db.prepare('SELECT failures,blocked_until FROM login_attempts WHERE ip=?').get(ip) as any;
  if(attempt?.blocked_until>Date.now()) return res.status(429).json({error:'Muitas tentativas. Tente novamente em 15 minutos.'});
  const supplied=String(req.body?.password||'');
- const valid=supplied.length===WEB_PASSWORD.length && crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(WEB_PASSWORD));
+ const suppliedBuffer=Buffer.from(supplied), expectedBuffer=Buffer.from(WEB_PASSWORD);
+ const valid=suppliedBuffer.length===expectedBuffer.length && crypto.timingSafeEqual(suppliedBuffer,expectedBuffer);
  if(!valid){
   const failures=Number(attempt?.failures||0)+1;
   const blockedUntil=failures>=5?Date.now()+15*60*1000:0;
