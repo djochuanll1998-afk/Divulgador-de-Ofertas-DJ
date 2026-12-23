@@ -11,7 +11,8 @@
     "dev": "tsx src/index.ts",
     "list-groups": "node dist/scripts/list-groups.js",
     "ml:auth": "node dist/scripts/ml-auth.js",
-    "queue": "node dist/scripts/queue.js"
+    "queue": "node dist/scripts/queue.js",
+    "start:local": "npm run build && npm start"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
