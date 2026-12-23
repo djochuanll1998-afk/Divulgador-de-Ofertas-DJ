@@ -8,6 +8,7 @@ import cron from 'node-cron';
 import Database from 'better-sqlite3';
 import pino from 'pino';
 import QRCode from 'qrcode';
+import { importQueueFile } from './queue-import';
 import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 
 const log = pino({ level: process.env.LOG_LEVEL || 'info' });
@@ -52,6 +53,7 @@ const writeLog = (level: string, message: string) => {
 };
 const setting = (key: string, fallback = ''): string => (db.prepare('SELECT value FROM settings WHERE key=?').get(key) as any)?.value ?? fallback;
 const setSetting = (key: string, value: string) => db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,value);
+try { importQueueFile(db, process.env.QUEUE_FILE || './data/products.json', writeLog); } catch (e) { writeLog('error', `Falha ao importar fila: ${String(e)}`); }
 
 let sock: any = null;
 let waStatus = 'disconnected';
