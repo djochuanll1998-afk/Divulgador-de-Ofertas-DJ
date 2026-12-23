@@ -4,7 +4,7 @@
   "description": "Divulgação automática de produtos de afiliado do Mercado Livre em grupo do WhatsApp",
   "main": "dist/index.js",
   "scripts": {
-    "test": "echo 'sem testes'",
+    "test": "npm run build && node --test dist/queue-import.test.js",
     "build": "tsc -p tsconfig.json && node scripts/copy-assets.js",
     "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
