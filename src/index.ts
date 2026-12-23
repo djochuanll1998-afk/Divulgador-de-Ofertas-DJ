@@ -213,13 +213,30 @@ async function getAccessToken():Promise<string>{
  setSetting('ml_access_token',r.data.access_token);setSetting('ml_refresh_token',r.data.refresh_token);setSetting('ml_token_expires',String(Date.now()+Number(r.data.expires_in||21600)*1000));return r.data.access_token;
 }
 const templates=['🔥 Oferta que vale a pena conferir!','⚡ Preço especial encontrado!','🛒 Olha essa oportunidade!','💥 Achado do dia para aproveitar!','✨ Um bom negócio passando por aqui!','🚀 Oferta selecionada para você!','👀 Dá uma olhada nesse preço!','🏷️ Produto em destaque!'];
+async function generateSlogan(title:string):Promise<string>{
+ const provider=(process.env.LLM_PROVIDER||'anthropic').toLowerCase();
+ const timeout=Math.max(1000,Number(process.env.LLM_TIMEOUT_MS||12000));
+ try{
+  if(provider==='openai'&&process.env.OPENAI_API_KEY){
+   const response=await axios.post('https://api.openai.com/v1/chat/completions',{model:process.env.OPENAI_MODEL||'gpt-4o-mini',messages:[{role:'system',content:'Crie uma única chamada curta e honesta em português brasileiro para divulgar um produto em grupo de WhatsApp. Não invente preço, desconto, estoque, urgência, frete ou características. Não use markdown nem hashtags. Máximo de 90 caracteres.'},{role:'user',content:'Produto: '+title}],max_completion_tokens:60,store:false},{headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'content-type':'application/json'},timeout});
+   const value=String(response.data?.choices?.[0]?.message?.content||'').trim();
+   if(value&&value.length<=140)return value;
+  }
+  if(provider==='anthropic'&&process.env.ANTHROPIC_API_KEY){
+   const response=await axios.post('https://api.anthropic.com/v1/messages',{model:process.env.ANTHROPIC_MODEL||'claude-haiku-5-5',max_tokens:70,system:'Crie uma única chamada curta e honesta em português brasileiro para divulgar um produto em grupo de WhatsApp. Não invente preço, desconto, estoque, urgência, frete ou características. Não use markdown nem hashtags. Máximo de 90 caracteres.',messages:[{role:'user',content:'Produto: '+title}]},{headers:{'x-api-key':process.env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01','content-type':'application/json'},timeout});
+   const value=String(response.data?.content?.find((part:any)=>part.type==='text')?.text||'').trim();
+   if(value&&value.length<=140)return value;
+  }
+ }catch(error){writeLog('warn','LLM indisponível; usando template local: '+(axios.isAxiosError(error)?String(error.response?.status||error.code||error.message):String(error)));}
+ return templates[Math.floor(Math.random()*templates.length)];
+}
 function money(v:number){return v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
 async function sendProduct(agent:any,product:any){
  const token=await getAccessToken();const item=(await axios.get(`https://api.mercadolibre.com/items/${product.item_id}`,{headers:{Authorization:`Bearer ${token}`},timeout:15000})).data;
  if(item.status!=='active'||item.available_quantity===0)throw new Error('Anúncio inativo ou sem estoque.');
  const old=Number(item.original_price||0),price=Number(item.price||0),discount=old>price&&old>0?Math.round((1-price/old)*100):0;
  const title=String(item.title||'Produto Mercado Livre').slice(0,180);
- const slogan=templates[Math.floor(Math.random()*templates.length)];
+ const slogan=await generateSlogan(title);
  const message=[slogan,'',`*${title}*` ,old>price?`De: ~${money(old)}~`:'',`Por: *${money(price)}*`,discount?`🔥 ${discount}% de desconto`:'',item.shipping?.free_shipping?'🚚 *Frete grátis*':'', '',product.affiliate_link,'','_Preço e disponibilidade podem mudar sem aviso._'].filter(Boolean).join('\n');
  const recent=db.prepare('SELECT sent_at FROM sends WHERE item_id=? AND agent_id=? ORDER BY id DESC LIMIT 1').get(product.item_id,agent.id) as any;
  if(recent&&Date.now()-new Date(recent.sent_at+'Z').getTime()<COOLDOWN_DAYS*86400000)throw new Error('Produto em período de cooldown.');
