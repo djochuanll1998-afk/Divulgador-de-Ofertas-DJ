@@ -25,6 +25,8 @@ services:
         sync: false
       - key: ML_REFRESH_TOKEN
         sync: false
+      - key: ML_REDIRECT_URI
+        sync: false
       - key: SOURCE_MODE
         value: QUEUE
     disk:
