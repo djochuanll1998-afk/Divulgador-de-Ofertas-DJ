@@ -28,7 +28,7 @@ function parseCsv(source: string): QueueItem[] {
   }
   row.push(field); if (row.some(v => v.trim())) rows.push(row);
   const headers = (rows.shift() || []).map(v => v.trim().replace(/^"|"$/g, '').toLowerCase());
-  return rows.map(values => Object.fromEntries(headers.map((h, i) => [h, (values[i] || '').trim()])) as QueueItem[]);
+  return rows.map(values => Object.fromEntries(headers.map((h, i) => [h, (values[i] || '').trim()])) as QueueItem);
 }
 
 export function importQueueFile(db: Database.Database, filename: string, log: (level: string, message: string) => void): number {
