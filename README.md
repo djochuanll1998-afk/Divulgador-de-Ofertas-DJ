@@ -41,19 +41,16 @@ Não coloque segredos no GitHub nem em arquivos versionados. Configure-os como v
 
 ## Autorização do Mercado Livre
 
-Configure a aplicação no portal de desenvolvedores do Mercado Livre e cadastre exatamente o mesmo `ML_REDIRECT_URI` no app e no `.env`.
+Crie uma aplicação no portal de desenvolvedores do Mercado Livre. Cadastre como URL de redirecionamento a URL pública do serviço terminada em `/oauth/callback` (por exemplo, `https://SEU-SERVICO.onrender.com/oauth/callback`). Configure `ML_CLIENT_ID`, `ML_CLIENT_SECRET` e `ML_REDIRECT_URI` como variáveis secretas do serviço. O valor de `ML_REDIRECT_URI` precisa ser idêntico ao cadastrado no Mercado Livre.
+
+Depois de publicar o serviço e entrar no painel, clique em **Conectar conta Mercado Livre** e conclua a autorização. O callback troca o código OAuth e grava access/refresh tokens no SQLite persistente. Também existe uma alternativa de linha de comando:
 
 ```bash
 npm run ml:auth
-```
-
-Abra a URL exibida, autorize e copie o parâmetro `code` retornado para a URL de redirecionamento. Depois:
-
-```bash
 npm run ml:auth -- CODIGO_RECEBIDO
 ```
 
-O utilitário imprime os tokens. Cadastre `ML_ACCESS_TOKEN` e `ML_REFRESH_TOKEN` como segredos no ambiente de execução. **Nunca publique ou envie esses tokens em conversas ou issues.** O Mercado Livre pode rotacionar o refresh token durante a renovação.
+O utilitário imprime os tokens para configuração manual. Não compartilhe esses tokens. O refresh token pode ser rotacionado a cada renovação; o serviço grava o token atualizado no banco persistente.
 
 ## Fila de produtos
 
