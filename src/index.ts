@@ -137,13 +137,13 @@ app.post('/api/login',(req,res)=>{
  const expiresAt=Date.now()+12*60*60*1000;
  db.prepare('INSERT INTO web_sessions(token_hash,expires_at) VALUES(?,?)').run(crypto.createHash('sha256').update(sid).digest('hex'),expiresAt);
  db.prepare('DELETE FROM web_sessions WHERE expires_at<=?').run(Date.now());
- res.setHeader('Set-Cookie','sid='+sid+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200'+(process.env.NODE_ENV==='production'?'; Secure':''));
+ res.setHeader('Set-Cookie','sid='+sid+'; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200'+((req.secure || process.env.NODE_ENV==='production')?'; Secure':''));
  res.json({ok:true});
 });
 app.post('/api/logout',(req,res)=>{
  const sid=req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith('sid='))?.slice(4);
  if(sid&&/^[a-f0-9]{64}$/i.test(sid)) db.prepare('DELETE FROM web_sessions WHERE token_hash=?').run(crypto.createHash('sha256').update(sid).digest('hex'));
- res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));
+ res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+((req.secure || process.env.NODE_ENV==='production')?'; Secure':''));
  res.json({ok:true});
 });
 app.get('/api/ml/authorize',(_req,res)=>{
