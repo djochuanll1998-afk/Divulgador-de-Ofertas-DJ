@@ -1,167 +1,126 @@
-# ML → WhatsApp Affiliate Bot
+# Divulgador de Ofertas DJ
 
-Divulga produtos de afiliado do Mercado Livre em um grupo do WhatsApp a cada N minutos, com anti-duplicidade, rotação de categorias, copywriting rotativo (templates + LLM opcional), simulação de digitação e jitter.
+Aplicação Node.js/TypeScript para cadastrar links de afiliado do Mercado Livre, consultar os dados atuais dos anúncios e publicar ofertas em grupos do WhatsApp selecionados por JID.
 
-## Estrutura
+> **Estado do projeto:** o painel e o fluxo básico de publicação existem, e a fila JSON/CSV e os utilitários de linha de comando estão sendo implementados/testados. Ainda não há homologação de ponta a ponta em uma conta real, nem deploy de produção. Não considere o sistema pronto para uso comercial até concluir os itens em “Limitações conhecidas”.
 
-```
-ml-whatsapp-bot/
-├── package.json / tsconfig.json / ecosystem.config.js / .env.example
-├── data/
-│   ├── products.example.json     # modelo da fila (copie para products.json)
-│   └── products.example.csv
-├── Dockerfile · docker-compose.yml · fly.toml
-└── src/
-    ├── index.ts                      # bootstrap + graceful shutdown
-    ├── web/      server.ts + public/ (index.html, app.js)   # painel web
-    ├── config/   env.ts, logger.ts
-    ├── database/ sqlite.ts           # schema, migrations, repositórios
-    ├── jobs/     campaign.job.ts     # pipeline, lock, quiet hours, jitter, rotação
-    ├── services/ mercadolivre.service.ts, copywriter.service.ts,
-    │             whatsapp.service.ts, queue.service.ts
-    ├── scripts/  list-groups.ts, ml-auth.ts, queue.ts
-    └── utils/    helpers.ts, http.ts  # axios com retry exponencial + 401 refresh
-```
+## Requisitos
 
-## 0. Painel web e execução em nuvem (qualquer navegador)
+- Node.js 22 (recomendado).
+- Uma conta/aplicação de desenvolvedor do Mercado Livre e tokens OAuth válidos.
+- Um número de WhatsApp que possa ser pareado por QR Code.
+- Um volume persistente na hospedagem para o SQLite e a sessão do WhatsApp.
+- Uma instância única do serviço. Não escale horizontalmente esta aplicação.
 
-O bot agora inclui um **painel web** protegido por senha (`WEB_PASSWORD`), acessível de qualquer navegador, inclusive no celular:
-
-- **QR Code do WhatsApp direto no navegador** (nada de terminal/SSH para parear) e botão para reparear;
-- escolher o **grupo de destino** numa lista (sem copiar JID);
-- **Pausar/retomar**, **enviar um agora**, ver status do último ciclo;
-- **Fila**: adicionar produto, colar lista em massa, remover; **prévia** da mensagem sem enviar;
-- **Histórico** de envios e **logs** de eventos.
-
-### Rodar localmente com Docker
-```bash
-cp .env.example .env        # preencha WEB_PASSWORD e as credenciais do Mercado Livre
-docker compose up -d --build
-# abra http://localhost:3000, entre com a senha, escaneie o QR e escolha o grupo
-```
-
-### Nuvem — Fly.io (volume persistente, região São Paulo)
-```bash
-fly launch --no-deploy --copy-config      # use o fly.toml incluído; troque o nome do app
-fly volumes create bot_data --region gru --size 1
-fly secrets set WEB_PASSWORD='sua-senha-longa' ML_CLIENT_ID=... ML_CLIENT_SECRET=... ML_REFRESH_TOKEN=... SOURCE_MODE=QUEUE
-fly deploy
-fly open                                   # painel em https://<app>.fly.dev
-```
-Railway/Render/VPS: use o `Dockerfile`, defina as mesmas variáveis e **anexe um volume/disco persistente em `/data`** (sem ele a sessão do WhatsApp e o SQLite se perdem a cada deploy). Mantenha **1 única instância**.
-Em VPS próprio, coloque um proxy HTTPS (ex.: Caddy: `seudominio.com { reverse_proxy localhost:3000 }`) — o painel usa cookie `Secure` automaticamente atrás de HTTPS.
-
-> Segurança: exponha o painel somente com HTTPS e senha forte. Há bloqueio de 15 min após 5 tentativas erradas por IP, cookie HttpOnly/SameSite=Strict e CSP restritiva.
-> Arquivos de deploy (Dockerfile, compose, fly.toml) foram escritos mas **não executados** no ambiente onde o projeto foi gerado; faça o primeiro deploy acompanhando os logs.
-
-## 1. Instalação e build
-
-Requisitos: Node.js 20+ (`node -v`).
+## Instalação local
 
 ```bash
-# Ubuntu/Debian — Node 20 e ferramentas de build (necessárias se o better-sqlite3 não achar binário pronto)
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt-get install -y nodejs build-essential python3
-
-cd ml-whatsapp-bot
-npm install
-cp .env.example .env      # edite com seus dados
-npm run build
+npm ci
+cp .env.example .env
+# configure WEB_PASSWORD e os dados do Mercado Livre
+npm test
+npm run dev
 ```
 
-## 2. App no Mercado Livre Developers e primeiro refresh_token
+Abra http://localhost:3000 e entre com a senha definida em `WEB_PASSWORD`.
 
-1. Acesse https://developers.mercadolivre.com.br/ → **Minhas aplicações** → **Criar nova aplicação**.
-2. Preencha nome/descrição. Em **URIs de redirecionamento**, informe uma URL **HTTPS** sua (ex.: `https://seudominio.com/callback`; a página não precisa existir, você só vai copiar o `code` da barra de endereço).
-3. Em **Permissões/Escopos**, marque **leitura** e habilite **offline access** (`offline_access`) — sem isso não há `refresh_token`.
-4. Copie **App ID** (`ML_CLIENT_ID`) e **Secret Key** (`ML_CLIENT_SECRET`) e preencha também `ML_REDIRECT_URI` (idêntico ao cadastrado).
-5. Gere a URL de autorização:
-   ```bash
-   npm run ml:auth
-   ```
-   Abra a URL, autorize, e copie o valor de `code=TG-...` da barra de endereço após o redirecionamento.
-6. Troque o code pelos tokens (o code expira rápido e vale uma vez):
-   ```bash
-   npm run ml:auth -- TG-xxxxxxxxxxxxxxxx
-   ```
-7. Cole `ML_REFRESH_TOKEN` (e opcionalmente `ML_ACCESS_TOKEN`) no `.env`.
+## Variáveis principais
 
-O bot renova o `access_token` sozinho (proativamente e em qualquer 401) e **grava o par de tokens novo no SQLite**, pois o refresh_token do ML é de uso único. Se você colocar um refresh_token novo no `.env`, ele passa a valer no próximo boot.
+Consulte [.env.example](.env.example). As mais importantes:
 
-## 3. Conectar o WhatsApp e capturar o WHATSAPP_GROUP_ID
+- `WEB_PASSWORD`: senha obrigatória do painel (mínimo de 8 caracteres).
+- `DB_PATH`: arquivo SQLite.
+- `AUTH_DIR`: diretório persistente da sessão Baileys.
+- `QUEUE_FILE`: caminho de arquivo JSON ou CSV importado ao iniciar.
+- `ML_CLIENT_ID`, `ML_CLIENT_SECRET`, `ML_REDIRECT_URI`: credenciais OAuth.
+- `ML_REFRESH_TOKEN` ou `ML_ACCESS_TOKEN`: token para consultar anúncios.
+- `TIMEZONE`, `INTERVAL_MINUTES`, `START_HOUR`, `END_HOUR`: janela e frequência.
+- `WHATSAPP_GROUP_ID`: existe como configuração legada; o envio principal usa os agentes cadastrados no banco.
+
+Não coloque segredos no GitHub nem em arquivos versionados. Configure-os como variáveis secretas na hospedagem.
+
+## Autorização do Mercado Livre
+
+Configure a aplicação no portal de desenvolvedores do Mercado Livre e cadastre exatamente o mesmo `ML_REDIRECT_URI` no app e no `.env`.
+
+```bash
+npm run ml:auth
+```
+
+Abra a URL exibida, autorize e copie o parâmetro `code` retornado para a URL de redirecionamento. Depois:
+
+```bash
+npm run ml:auth -- CODIGO_RECEBIDO
+```
+
+O utilitário imprime os tokens. Cadastre `ML_ACCESS_TOKEN` e `ML_REFRESH_TOKEN` como segredos no ambiente de execução. **Nunca publique ou envie esses tokens em conversas ou issues.** O Mercado Livre pode rotacionar o refresh token durante a renovação.
+
+## Fila de produtos
+
+O modo atualmente suportado para alimentar produtos é `SOURCE_MODE=QUEUE`. Cada item precisa ter um ID de anúncio MLB e o link de afiliado que deve ser publicado.
+
+Exemplo `data/products.json`:
+
+```json
+[
+  {
+    "item_id": "MLB1234567890",
+    "affiliate_link": "https://meli.la/seu-link",
+    "category": "tecnologia"
+  }
+]
+```
+
+CSV: cabeçalho `item_id,affiliate_link,category`.
+
+A fila é importada na inicialização. Para importar ou administrar a mesma base SQLite pela linha de comando:
+
+```bash
+npm run queue -- import ./data/products.json
+npm run queue -- add https://meli.la/seu-link MLB1234567890 tecnologia
+npm run queue -- list
+npm run queue -- remove MLB1234567890
+```
+
+O cadastro pelo painel também exige o ID do anúncio e um link HTTPS do Mercado Livre/meli.la. O serviço consulta `/items/{id}` para obter título, preço, preço original, desconto, disponibilidade, frete e imagem antes de preparar a mensagem.
+
+## WhatsApp
 
 ```bash
 npm run list-groups
 ```
 
-1. Um QR Code aparece no terminal. No celular: **WhatsApp → Aparelhos conectados → Conectar um aparelho**.
-2. O script lista `Nome` e `JID` de todos os grupos. Copie o JID (`1203630...@g.us`) para `WHATSAPP_GROUP_ID` no `.env`.
-3. A sessão fica salva em `auth_info_baileys/` — o QR só é pedido uma vez.
+O utilitário conecta usando `AUTH_DIR`, mostra um QR Code no terminal quando necessário e lista nome/JID dos grupos. Pareie o WhatsApp em **Aparelhos conectados**. A sessão deve ficar em armazenamento persistente.
 
-> Nunca rode `list-groups` e o bot ao mesmo tempo (a mesma sessão não pode ter dois processos). Com PM2: `pm2 stop ml-whatsapp-bot` antes.
-> Se a sessão for deslogada pelo celular, apague `auth_info_baileys/` e repita o pareamento.
+No painel, cadastre o nome do agente e o JID do grupo no formato `1203...@g.us`. O ciclo automático envia para os agentes habilitados. Faça os testes iniciais em um grupo privado de teste e com baixo volume.
 
-## 4. Alimentando a fila (SOURCE_MODE=QUEUE)
+## Docker
 
-Gere seus links `meli.la` no painel de afiliados do Mercado Livre e informe, para cada um, o ID do anúncio ou a URL original. O bot busca título, preços, desconto, frete e imagem atualizados pela API e **mantém seu link intacto**.
-
-**Opção A — arquivo (importado a cada boot, upsert por item_id):**
-`data/products.json`
-```json
-[
-  { "affiliate_link": "https://meli.la/1AbCdEf", "item_id": "MLB1234567890", "category": "audio" },
-  { "affiliate_link": "https://meli.la/2GhIjKl", "url": "https://produto.mercadolivre.com.br/MLB-987654321-fone-xyz-_JM", "category": "casa" }
-]
-```
-Também aceita CSV (`affiliate_link,item_id,url,category`) — veja `data/products.example.csv` e ajuste `QUEUE_FILE`.
-
-**Opção B — linha de comando (funciona com o bot rodando):**
-```bash
-npm run queue -- add https://meli.la/1AbCdEf MLB1234567890 audio
-npm run queue -- add https://meli.la/2GhIjKl "https://produto.mercadolivre.com.br/MLB-987654321-xyz-_JM" casa
-npm run queue -- import ./data/products.json
-npm run queue -- list
-npm run queue -- remove MLB1234567890
-```
-
-Observações:
-- Cada `category` vira um item da rotação circular (nunca duas seguidas da mesma, quando há 2+).
-- URLs de catálogo (`/p/MLB123...`) são resolvidas para o anúncio vencedor via API.
-- Itens que retornam 404/inativos/sem estoque 3 vezes seguidas são desativados automaticamente.
-- Quando todos os itens estão em cooldown, o bot recicla os enviados há mais tempo (`ALLOW_RECYCLE_OLDEST`).
-
-## 5. Rodando
+O Dockerfile usa Node 22 e assume volume persistente em `/data` para SQLite e sessão. Exemplo:
 
 ```bash
-npm run build
-npm start             # produção (compilado)
-npm run dev           # desenvolvimento (tsx, sem build)
+docker build -t divulgador-ofertas-dj .
+docker run --rm -p 3000:3000 \
+  -v offers-data:/data \
+  -e WEB_PASSWORD='defina-uma-senha-forte' \
+  -e ML_CLIENT_ID='...' \
+  -e ML_CLIENT_SECRET='...' \
+  -e ML_REFRESH_TOKEN='...' \
+  divulgador-ofertas-dj
 ```
 
-Dica: use `RUN_ON_START=true` no primeiro teste para não esperar o intervalo (a janela de horário continua valendo — ajuste `START_HOUR`/`END_HOUR` se estiver testando fora dela).
+Para nuvem, use um serviço de contêiner com processo contínuo e disco persistente (por exemplo, Render, Railway ou VPS com Docker). Configure `DB_PATH=/data/bot.db`, `AUTH_DIR=/data/auth_info_baileys`, `QUEUE_FILE=/data/products.json`, `WEB_PASSWORD` e os segredos do Mercado Livre. Mantenha **uma única instância**.
 
-## 6. 24/7 em VPS Linux com PM2
+## Segurança e limitações conhecidas
 
-```bash
-sudo npm install -g pm2
-cd /caminho/ml-whatsapp-bot
-npm ci && npm run build
+- O painel usa senha, sessões persistidas em SQLite, cookies HttpOnly/SameSite e bloqueio temporário após tentativas inválidas. Exponha-o somente por HTTPS e use senha exclusiva e forte.
+- A sessão do WhatsApp e o banco contêm dados sensíveis. Proteja o volume e faça backup seguro.
+- Baileys é uma integração não oficial com WhatsApp Web. A Meta/WhatsApp pode desconectar ou restringir a conta. Não existe promessa de “anti-ban”. Use somente grupos nos quais você tenha autorização para publicar e respeite as regras e o volume aceito pelos participantes.
+- A integração atual não deve ser anunciada como serviço comercial pronto. Ainda precisam de homologação: recuperação após reinício e falha de rede, comportamento com links curtos e anúncios indisponíveis, qualidade de imagem, envio real, monitoramento, backup/restore e teste de segurança independente.
+- A busca automática de produtos pela API do Mercado Livre, a criação/validação automática de links afiliados, o copywriting por LLM e a rotação completa por categorias ainda não estão implementados no fluxo atual, apesar de algumas variáveis de configuração já existirem.
+- O painel inicial ainda exige cadastro manual de ID e link e cadastro de JID; seleção visual dos grupos conectados e gerenciamento completo ainda precisam ser finalizados.
+- O deploy Render descrito em `render.yaml` é uma configuração declarativa, não prova que o serviço esteja publicado.
 
-pm2 start ecosystem.config.js     # ou: pm2 start dist/index.js --name ml-whatsapp-bot
-pm2 save
-pm2 startup                       # execute o comando sudo que ele imprimir
-pm2 logs ml-whatsapp-bot          # acompanhar
-pm2 status
-```
+## CI
 
-Atualizar o código: `git pull && npm ci && npm run build && pm2 restart ml-whatsapp-bot`.
-Parar com segurança: `pm2 stop ml-whatsapp-bot` (SIGINT/SIGTERM fecham SQLite e socket corretamente).
-Logs com rotação: `pm2 install pm2-logrotate`.
-Backup: copie `data/bot.db` e `auth_info_baileys/`.
-
-## Avisos importantes
-
-- **Risco de banimento:** Baileys é uma biblioteca **não oficial**. Jitter, presença "digitando" e intervalo de 10 min reduzem o risco, mas não o eliminam. Use um número secundário/dedicado ao bot e evite volume alto.
-- **Comissão de afiliado:** apenas links gerados/aceitos pelo programa de afiliados do ML rastreiam comissão. No modo `API`, o link é `permalink + parâmetros` definidos no `.env`; confirme no seu painel de afiliados quais parâmetros são válidos. O modo `QUEUE` com `meli.la` é o caminho mais seguro.
-- **API do ML:** políticas de acesso (ex.: exigência de token nas buscas, 403 em certos endpoints) mudam com o tempo. Se `/sites/MLB/search` retornar 403 para seu app, use o modo `QUEUE` (que usa só `/items/{id}`).
-- **Preços exibidos** vêm da API no momento do envio; podem divergir da página por cupons/condições do vendedor.
+O GitHub Actions executa `npm test`, que compila o projeto e executa testes do importador de fila. A aprovação do CI confirma apenas build e testes automatizados disponíveis; não substitui a homologação com Mercado Livre e WhatsApp reais.
