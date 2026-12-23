@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: divulgador-ofertas-dj
+    runtime: docker
+    plan: starter
+    region: ohio
+    healthCheckPath: /healthz
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: DB_PATH
+        value: /data/bot.db
+      - key: AUTH_DIR
+        value: /data/auth_info_baileys
+      - key: QUEUE_FILE
+        value: /data/products.json
+      - key: WEB_PASSWORD
+        sync: false
+      - key: ML_CLIENT_ID
+        sync: false
+      - key: ML_CLIENT_SECRET
+        sync: false
+      - key: ML_REFRESH_TOKEN
+        sync: false
+      - key: SOURCE_MODE
+        value: QUEUE
+    disk:
+      name: divulgador-data
+      mountPath: /data
+      sizeGB: 1
