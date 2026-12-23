@@ -2,7 +2,7 @@ services:
   - type: web
     name: divulgador-ofertas-dj
     runtime: docker
-    plan: starter
+    plan: 0.5c-512mb
     region: ohio
     healthCheckPath: /healthz
     dockerfilePath: ./Dockerfile
