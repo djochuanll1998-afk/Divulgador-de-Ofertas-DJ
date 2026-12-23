@@ -114,7 +114,7 @@ Para nuvem, use um serviço de contêiner com processo contínuo e disco persist
 - A sessão do WhatsApp e o banco contêm dados sensíveis. Proteja o volume e faça backup seguro.
 - Baileys é uma integração não oficial com WhatsApp Web. A Meta/WhatsApp pode desconectar ou restringir a conta. Não existe promessa de “anti-ban”. Use somente grupos nos quais você tenha autorização para publicar e respeite as regras e o volume aceito pelos participantes.
 - A integração atual não deve ser anunciada como serviço comercial pronto. Ainda precisam de homologação: recuperação após reinício e falha de rede, comportamento com links curtos e anúncios indisponíveis, qualidade de imagem, envio real, monitoramento, backup/restore e teste de segurança independente.
-- A busca automática de produtos pela API do Mercado Livre, a criação/validação automática de links afiliados, o copywriting por LLM e a rotação completa por categorias ainda não estão implementados no fluxo atual, apesar de algumas variáveis de configuração já existirem.
+- A busca automática de produtos pela API do Mercado Livre e a criação/validação automática de links afiliados ainda não estão implementadas. O copywriting por LLM (OpenAI ou Anthropic) já é opcional e usa templates locais como fallback; a rotação de categorias está implementada por agente, mas ainda precisa de homologação em uso real.
 - O painel exige cadastro manual do ID MLB e link de afiliado; já permite carregar os grupos conectados, selecionar o grupo por nome/JID e ativar/desativar agentes e produtos. Ainda faltam edição completa e pesquisa automática de anúncios.
 - O deploy Render descrito em `render.yaml` é uma configuração declarativa, não prova que o serviço esteja publicado.
 
