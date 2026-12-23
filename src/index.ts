@@ -207,6 +207,7 @@ async function sendProduct(agent:any,product:any){
   else await sock.sendMessage(agent.group_jid,{text:message});
  }catch{await sock.sendMessage(agent.group_jid,{text:message});}
  db.prepare('INSERT INTO sends(agent_id,item_id,title,price,affiliate_link,message,status) VALUES(?,?,?,?,?,?,?)').run(agent.id,product.item_id,title,price,product.affiliate_link,message,status);
+ setSetting('last_category_'+agent.id,String(product.category||'geral'));
  writeLog('info',`Enviado ${product.item_id} para ${agent.name}.`);
 }
 async function runCampaign(){
@@ -220,7 +221,9 @@ async function runCampaign(){
   const products=db.prepare('SELECT * FROM products WHERE active=1 ORDER BY id').all() as any[];
   if(!agents.length||!products.length){writeLog('warn','Cadastre ao menos um agente e um produto ativo.');return;}
   for(const agent of agents){
-   const candidate=products.find(p=>!db.prepare("SELECT 1 FROM sends WHERE item_id=? AND agent_id=? AND datetime(sent_at)>datetime('now',?)").get(p.item_id,agent.id,'-'+COOLDOWN_DAYS+' days'));
+   const eligible=products.filter(p=>!db.prepare("SELECT 1 FROM sends WHERE item_id=? AND agent_id=? AND datetime(sent_at)>datetime('now',?)").get(p.item_id,agent.id,'-'+COOLDOWN_DAYS+' days'));
+   const lastCategory=setting('last_category_'+agent.id,'');
+   const candidate=eligible.find(p=>String(p.category||'geral')!==lastCategory)||eligible[0];
    if(candidate){const delay=(JITTER_MIN+Math.random()*(JITTER_MAX-JITTER_MIN))*1000;await new Promise(r=>setTimeout(r,delay));try{await sendProduct(agent,candidate)}catch(e){writeLog('warn',`Agente ${agent.name}: ${String(e)}`)}}
   }
  }catch(e){writeLog('error',`Falha no ciclo: ${String(e)}`)}finally{isRunning=false;}
