@@ -74,7 +74,7 @@ app.use((req,res,next) => {
 });
 const page = (login = false) => `<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Divulgador de Ofertas</title><style>
 :root{font-family:Inter,system-ui,Arial;color:#eaf0ff;background:#0c1220}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1100px;margin:auto;padding:28px}h1{margin:0 0 8px;font-size:28px}.muted{color:#9ba9c4}.card{background:#151f33;border:1px solid #263652;border-radius:14px;padding:18px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.stat{font-size:26px;font-weight:700}input,button{font:inherit;border-radius:9px;padding:11px;border:1px solid #344664;background:#0e1728;color:#fff;width:100%;margin:5px 0}button{background:#3569e8;border:0;cursor:pointer;font-weight:650}button.alt{background:#34445f}button.danger{background:#a33d52}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid #293851;font-size:14px}img.qr{width:220px;background:white;padding:8px;border-radius:8px}.pill{display:inline-block;padding:4px 9px;border-radius:20px;background:#263b5e;color:#a9c7ff}.hidden{display:none}small{color:#9ba9c4}a{color:#91b7ff}@media(max-width:600px){.wrap{padding:16px}.row{display:block}}
-</style><body><main class="wrap">\${login ? `<div class="card" style="max-width:420px;margin:10vh auto"><h1>Divulgador de Ofertas</h1><p class="muted">Acesse seu painel privado.</p><form id="login"><input type="password" name="password" placeholder="Senha do painel" required><button>Entrar</button><p id="err" class="muted"></p></form></div><script>document.querySelector('#login').onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:e.target.password.value})});if(r.ok)location.href='/';else document.querySelector('#err').textContent='Senha inválida.'}</script>` : `
+</style><body><main class="wrap">${login ? `<div class="card" style="max-width:420px;margin:10vh auto"><h1>Divulgador de Ofertas</h1><p class="muted">Acesse seu painel privado.</p><form id="login"><input type="password" name="password" placeholder="Senha do painel" required><button>Entrar</button><p id="err" class="muted"></p></form></div><script>document.querySelector('#login').onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:e.target.password.value})});if(r.ok)location.href='/';else document.querySelector('#err').textContent='Senha inválida.'}</script>` : `
 <header class="row"><div><h1>Divulgador de Ofertas</h1><div class="muted">Mercado Livre → WhatsApp • Painel de automação</div></div><button class="alt" style="max-width:120px" onclick="fetch('/api/logout',{method:'POST'}).then(()=>location.href='/login')">Sair</button></header>
 <div class="grid"><section class="card"><small>WhatsApp</small><div id="wa" class="stat">Conectando…</div><div id="qrbox"></div><button class="alt" onclick="load()">Atualizar conexão</button></section><section class="card"><small>Produtos na fila</small><div id="count" class="stat">—</div><small>Links ativos cadastrados</small></section><section class="card"><small>Envios realizados</small><div id="sent" class="stat">—</div><small>Histórico total</small></section><section class="card"><small>Automação</small><div id="paused" class="stat">—</div><button onclick="togglePause()">Pausar / retomar</button><button class="alt" onclick="sendNow()">Executar ciclo agora</button></section></div>
 <section class="card"><h2>Adicionar link de afiliado</h2><form id="add"><input name="link" placeholder="https://meli.la/seu-link-de-afiliado" required><div class="row"><input name="item" placeholder="ID do anúncio (MLB...)" required><input name="category" placeholder="Categoria (ex.: tecnologia)"></div><button>Adicionar à fila</button></form><p id="notice" class="muted"></p></section>
@@ -107,7 +107,7 @@ app.post('/api/products',(req,res)=>{
  const item_id=String(req.body?.item_id||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
  const link=String(req.body?.link||'').trim();const category=String(req.body?.category||'geral').trim().slice(0,80);
  if(!/^MLB\d{6,}$/.test(item_id)||!/^https:\/\/(meli\.la|mercadolivre\.com\.br|produto\.mercadolivre\.com\.br)\//i.test(link))return res.status(400).json({error:'Informe um ID MLB válido e um link https do Mercado Livre/meli.la.'});
- try{db.prepare('INSERT INTO products(item_id,affiliate_link,category) VALUES(?,?,?)').run(item_id,link,category);writeLog('info',`Produto \${item_id} adicionado à fila.`);res.json({ok:true})}catch{res.status(409).json({error:'Este anúncio já está cadastrado.'})}
+ try{db.prepare('INSERT INTO products(item_id,affiliate_link,category) VALUES(?,?,?)').run(item_id,link,category);writeLog('info',`Produto ${item_id} adicionado à fila.`);res.json({ok:true})}catch{res.status(409).json({error:'Este anúncio já está cadastrado.'})}
 });
 app.delete('/api/products/:id',(req,res)=>{db.prepare('UPDATE products SET active=0 WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.get('/api/agents',(_req,res)=>res.json(db.prepare('SELECT * FROM agents ORDER BY id DESC').all()));
@@ -136,7 +136,7 @@ async function connectWhatsApp():Promise<void>{
     if(!stopped&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;void connectWhatsApp()},Math.min(60000,5000+Math.random()*10000));}
    }
   });
- }catch(e){waStatus='erro de conexão';writeLog('error',`Falha ao iniciar WhatsApp: \${String(e)}`);if(!stopped&&!reconnectTimer)reconnectTimer=setTimeout(()=>{reconnectTimer=null;void connectWhatsApp()},15000);}
+ }catch(e){waStatus='erro de conexão';writeLog('error',`Falha ao iniciar WhatsApp: ${String(e)}`);if(!stopped&&!reconnectTimer)reconnectTimer=setTimeout(()=>{reconnectTimer=null;void connectWhatsApp()},15000);}
 }
 async function getAccessToken():Promise<string>{
  const saved=db.prepare("SELECT value FROM settings WHERE key='ml_access_token'").get() as any;
@@ -151,12 +151,12 @@ async function getAccessToken():Promise<string>{
 const templates=['🔥 Oferta que vale a pena conferir!','⚡ Preço especial encontrado!','🛒 Olha essa oportunidade!','💥 Achado do dia para aproveitar!','✨ Um bom negócio passando por aqui!','🚀 Oferta selecionada para você!','👀 Dá uma olhada nesse preço!','🏷️ Produto em destaque!'];
 function money(v:number){return v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
 async function sendProduct(agent:any,product:any){
- const token=await getAccessToken();const item=(await axios.get(`https://api.mercadolibre.com/items/\${product.item_id}`,{headers:{Authorization:`Bearer \${token}`},timeout:15000})).data;
+ const token=await getAccessToken();const item=(await axios.get(`https://api.mercadolibre.com/items/${product.item_id}`,{headers:{Authorization:`Bearer ${token}`},timeout:15000})).data;
  if(item.status!=='active'||item.available_quantity===0)throw new Error('Anúncio inativo ou sem estoque.');
  const old=Number(item.original_price||0),price=Number(item.price||0),discount=old>price&&old>0?Math.round((1-price/old)*100):0;
  const title=String(item.title||'Produto Mercado Livre').slice(0,180);
  const slogan=templates[Math.floor(Math.random()*templates.length)];
- const message=[slogan,'',`*\${title}*` ,old>price?`De: ~\${money(old)}~`:'',`Por: *\${money(price)}*`,discount?`🔥 \${discount}% de desconto`:'',item.shipping?.free_shipping?'🚚 *Frete grátis*':'', '',product.affiliate_link,'','_Preço e disponibilidade podem mudar sem aviso._'].filter(Boolean).join('\n');
+ const message=[slogan,'',`*${title}*` ,old>price?`De: ~${money(old)}~`:'',`Por: *${money(price)}*`,discount?`🔥 ${discount}% de desconto`:'',item.shipping?.free_shipping?'🚚 *Frete grátis*':'', '',product.affiliate_link,'','_Preço e disponibilidade podem mudar sem aviso._'].filter(Boolean).join('\n');
  const recent=db.prepare('SELECT sent_at FROM sends WHERE item_id=? AND agent_id=? ORDER BY id DESC LIMIT 1').get(product.item_id,agent.id) as any;
  if(recent&&Date.now()-new Date(recent.sent_at+'Z').getTime()<COOLDOWN_DAYS*86400000)throw new Error('Produto em período de cooldown.');
  if(waStatus!=='conectado'||!sock)throw new Error('WhatsApp não está conectado.');
@@ -168,7 +168,7 @@ async function sendProduct(agent:any,product:any){
   else await sock.sendMessage(agent.group_jid,{text:message});
  }catch{await sock.sendMessage(agent.group_jid,{text:message});}
  db.prepare('INSERT INTO sends(agent_id,item_id,title,price,affiliate_link,message,status) VALUES(?,?,?,?,?,?,?)').run(agent.id,product.item_id,title,price,product.affiliate_link,message,status);
- writeLog('info',`Enviado \${product.item_id} para \${agent.name}.`);
+ writeLog('info',`Enviado ${product.item_id} para ${agent.name}.`);
 }
 async function runCampaign(){
  if(isRunning||setting('paused','false')==='true')return;
@@ -181,12 +181,12 @@ async function runCampaign(){
   const products=db.prepare('SELECT * FROM products WHERE active=1 ORDER BY id').all() as any[];
   if(!agents.length||!products.length){writeLog('warn','Cadastre ao menos um agente e um produto ativo.');return;}
   for(const agent of agents){
-   const candidate=products.find(p=>!db.prepare('SELECT 1 FROM sends WHERE item_id=? AND agent_id=? AND datetime(sent_at)>datetime(\\'now\\',?)').get(p.item_id,agent.id,`-\${COOLDOWN_DAYS} days\'));
-   if(candidate){const delay=(JITTER_MIN+Math.random()*(JITTER_MAX-JITTER_MIN))*1000;await new Promise(r=>setTimeout(r,delay));try{await sendProduct(agent,candidate)}catch(e){writeLog('warn',`Agente \${agent.name}: \${String(e)}`)}}
+   const candidate=products.find(p=>!db.prepare("SELECT 1 FROM sends WHERE item_id=? AND agent_id=? AND datetime(sent_at)>datetime('now',?)").get(p.item_id,agent.id,'-'+COOLDOWN_DAYS+' days'));
+   if(candidate){const delay=(JITTER_MIN+Math.random()*(JITTER_MAX-JITTER_MIN))*1000;await new Promise(r=>setTimeout(r,delay));try{await sendProduct(agent,candidate)}catch(e){writeLog('warn',`Agente ${agent.name}: ${String(e)}`)}}
   }
- }catch(e){writeLog('error',`Falha no ciclo: \${String(e)}`)}finally{isRunning=false;}
+ }catch(e){writeLog('error',`Falha no ciclo: ${String(e)}`)}finally{isRunning=false;}
 }
-const server=app.listen(PORT,process.env.WEB_HOST||'0.0.0.0',()=>writeLog('info',`Painel web iniciado na porta \${PORT}.`));
+const server=app.listen(PORT,process.env.WEB_HOST||'0.0.0.0',()=>writeLog('info',`Painel web iniciado na porta ${PORT}.`));
 void connectWhatsApp();
 cron.schedule('* * * * *',()=>{const now=new Date();if(now.getMinutes()%INTERVAL_MINUTES===0)void runCampaign()},{timezone:TZ});
 if(process.env.RUN_ON_START==='true')setTimeout(()=>void runCampaign(),5000);
