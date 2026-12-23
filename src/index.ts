@@ -111,7 +111,7 @@ app.post('/api/products',(req,res)=>{
 });
 app.delete('/api/products/:id',(req,res)=>{db.prepare('UPDATE products SET active=0 WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.get('/api/agents',(_req,res)=>res.json(db.prepare('SELECT * FROM agents ORDER BY id DESC').all()));
-app.post('/api/agents',(req,res)=>{const name=String(req.body?.name||'').trim().slice(0,80),jid=String(req.body?.group_jid||'').trim();if(!name||!/^\\d{5,25}-\\d{5,25}@g\\.us$/.test(jid))return res.status(400).json({error:'Nome ou JID de grupo inválido.'});try{db.prepare('INSERT INTO agents(name,group_jid) VALUES(?,?)').run(name,jid);res.json({ok:true})}catch{res.status(409).json({error:'Grupo já cadastrado.'})}});
+app.post('/api/agents',(req,res)=>{const name=String(req.body?.name||'').trim().slice(0,80),jid=String(req.body?.group_jid||'').trim();if(!name||!/^\d{5,25}-\d{5,25}@g\.us$/.test(jid))return res.status(400).json({error:'Nome ou JID de grupo inválido.'});try{db.prepare('INSERT INTO agents(name,group_jid) VALUES(?,?)').run(name,jid);res.json({ok:true})}catch{res.status(409).json({error:'Grupo já cadastrado.'})}});
 app.post('/api/agents/:id/toggle',(req,res)=>{db.prepare('UPDATE agents SET enabled=1-enabled WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.get('/api/history',(_req,res)=>res.json(db.prepare('SELECT * FROM sends ORDER BY id DESC LIMIT 50').all()));
 app.get('/api/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY id DESC LIMIT 50').all()));
@@ -163,7 +163,7 @@ async function sendProduct(agent:any,product:any){
  let status='sent';
  try{
   const image=item.pictures?.[0]?.secure_url||item.thumbnail;
-  if(image){const img=await axios.get(image.replace(/-I\\./,'-O.'),{responseType:'arraybuffer',timeout:12000});await sock.sendMessage(agent.group_jid,{image:Buffer.from(img.data),caption:message});}
+  if(image){const img=await axios.get(image.replace(/-I\./,'-O.'),{responseType:'arraybuffer',timeout:12000});await sock.sendMessage(agent.group_jid,{image:Buffer.from(img.data),caption:message});}
   else await sock.sendMessage(agent.group_jid,{text:message});
  }catch{await sock.sendMessage(agent.group_jid,{text:message});}
  db.prepare('INSERT INTO sends(agent_id,item_id,title,price,affiliate_link,message,status) VALUES(?,?,?,?,?,?,?)').run(agent.id,product.item_id,title,price,product.affiliate_link,message,status);
