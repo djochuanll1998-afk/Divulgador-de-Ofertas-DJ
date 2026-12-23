@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS sends (
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-`);\nconst QUEUE_FILE = process.env.QUEUE_FILE || './data/products.json';\nfunction importQueueFile(): void {\n try {\n  if (!fs.existsSync(QUEUE_FILE)) return;\n  const raw = fs.readFileSync(QUEUE_FILE, 'utf8').replace(/^\\uFEFF/, '').trim();\n  if (!raw) return;\n  let rows: Array<{item_id?: string; id?: string; affiliate_link?: string; link?: string; category?: string}> = [];\n  if (QUEUE_FILE.toLowerCase().endsWith('.csv')) {\n   const lines = raw.split(/\\r?\\n/).filter(Boolean);\n   const headers = lines.shift()?.split(',').map(v => v.trim().replace(/^"|"$/g, '').toLowerCase()) || [];\n   rows = lines.map(line => { const values = line.split(',').map(v => v.trim().replace(/^"|"$/g, '')); return Object.fromEntries(headers.map((h,i) => [h, values[i] || ''])); });\n  } else {\n   const parsed = JSON.parse(raw);\n   rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed.products) ? parsed.products : [];\n  }\n  const add = db.prepare('INSERT OR IGNORE INTO products(item_id,affiliate_link,category) VALUES(?,?,?)');\n  let count = 0;\n  const tx = db.transaction((items: typeof rows) => { for (const p of items) {\n   const item_id = String(p.item_id || p.id || '').toUpperCase().replace(/[^A-Z0-9]/g, '');\n   const link = String(p.affiliate_link || p.link || '').trim();\n   if (/^MLB\\d{6,}$/.test(item_id) && /^https:\\/\\//i.test(link)) count += Number(add.run(item_id, link, String(p.category || 'geral').slice(0,80)).changes);\n  }});\n  tx(rows);\n  writeLog('info', 'Importação da fila: ' + count + ' produto(s) novo(s).');\n } catch (e) { writeLog('error', 'Falha ao importar QUEUE_FILE: ' + String(e)); }\n}\n);
+`);
 const writeLog = (level: string, message: string) => {
  db.prepare('INSERT INTO logs(level,message) VALUES(?,?)').run(level, message);
  (log as any)[level]?.(message);
@@ -186,7 +186,6 @@ async function runCampaign(){
   }
  }catch(e){writeLog('error',`Falha no ciclo: ${String(e)}`)}finally{isRunning=false;}
 }
-importQueueFile();
 const server=app.listen(PORT,process.env.WEB_HOST||'0.0.0.0',()=>writeLog('info',`Painel web iniciado na porta ${PORT}.`));
 void connectWhatsApp();
 cron.schedule('* * * * *',()=>{const now=new Date();if(now.getMinutes()%INTERVAL_MINUTES===0)void runCampaign()},{timezone:TZ});
