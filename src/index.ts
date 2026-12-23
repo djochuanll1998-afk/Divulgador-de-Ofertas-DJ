@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS sends (
  sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS web_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 `);
 const writeLog = (level: string, message: string) => {
@@ -62,13 +64,22 @@ let reconnectTimer: NodeJS.Timeout | null = null;
 let isRunning = false;
 let stopped = false;
 let lastCycle = '';
-const sessions = new Set<string>();
+
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use((req,res,next) => {
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Frame-Options','DENY');
+ res.setHeader('Referrer-Policy','same-origin');
+ res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
  const sid = req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith('sid='))?.slice(4);
- if (sid && sessions.has(sid)) (req as any).authed = true;
+ if (sid && /^[a-f0-9]{64}$/i.test(sid)) {
+  const tokenHash = crypto.createHash('sha256').update(sid).digest('hex');
+  const session = db.prepare('SELECT 1 FROM web_sessions WHERE token_hash=? AND expires_at>?').get(tokenHash,Date.now());
+  if (session) (req as any).authed = true;
+  else db.prepare('DELETE FROM web_sessions WHERE token_hash=?').run(tokenHash);
+ }
  if (req.path === '/healthz') return next();
  if (req.path === '/login' || req.path === '/api/login') return next();
  if (!(req as any).authed) return req.path.startsWith('/api/') ? res.status(401).json({error:'Não autenticado'}) : res.redirect('/login');
@@ -96,12 +107,31 @@ load();setInterval(load,10000);
 app.get('/login', (_req,res)=>res.send(page(true)));
 app.get('/', (_req,res)=>res.send(page(false)));
 app.post('/api/login',(req,res)=>{
- const supplied = String(req.body?.password || '');
- if (supplied.length !== WEB_PASSWORD.length || !crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(WEB_PASSWORD))) return res.status(401).json({error:'Senha inválida'});
- const sid=crypto.randomBytes(32).toString('hex'); sessions.add(sid);
- res.setHeader('Set-Cookie', 'sid='+sid+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200'+(process.env.NODE_ENV==='production'?'; Secure':''));res.json({ok:true});
+ const ip=String(req.ip||req.socket.remoteAddress||'unknown').slice(0,100);
+ const attempt=db.prepare('SELECT failures,blocked_until FROM login_attempts WHERE ip=?').get(ip) as any;
+ if(attempt?.blocked_until>Date.now()) return res.status(429).json({error:'Muitas tentativas. Tente novamente em 15 minutos.'});
+ const supplied=String(req.body?.password||'');
+ const valid=supplied.length===WEB_PASSWORD.length && crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(WEB_PASSWORD));
+ if(!valid){
+  const failures=Number(attempt?.failures||0)+1;
+  const blockedUntil=failures>=5?Date.now()+15*60*1000:0;
+  db.prepare('INSERT INTO login_attempts(ip,failures,blocked_until) VALUES(?,?,?) ON CONFLICT(ip) DO UPDATE SET failures=excluded.failures,blocked_until=excluded.blocked_until').run(ip,failures,blockedUntil);
+  return res.status(blockedUntil?429:401).json({error:blockedUntil?'Muitas tentativas. Tente novamente em 15 minutos.':'Senha inválida.'});
+ }
+ db.prepare('DELETE FROM login_attempts WHERE ip=?').run(ip);
+ const sid=crypto.randomBytes(32).toString('hex');
+ const expiresAt=Date.now()+12*60*60*1000;
+ db.prepare('INSERT INTO web_sessions(token_hash,expires_at) VALUES(?,?)').run(crypto.createHash('sha256').update(sid).digest('hex'),expiresAt);
+ db.prepare('DELETE FROM web_sessions WHERE expires_at<=?').run(Date.now());
+ res.setHeader('Set-Cookie','sid='+sid+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200'+(process.env.NODE_ENV==='production'?'; Secure':''));
+ res.json({ok:true});
 });
-app.post('/api/logout',(req,res)=>{const sid=req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith('sid='))?.slice(4);if(sid)sessions.delete(sid);res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');res.json({ok:true})});
+app.post('/api/logout',(req,res)=>{
+ const sid=req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith('sid='))?.slice(4);
+ if(sid&&/^[a-f0-9]{64}$/i.test(sid)) db.prepare('DELETE FROM web_sessions WHERE token_hash=?').run(crypto.createHash('sha256').update(sid).digest('hex'));
+ res.setHeader('Set-Cookie','sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'+(process.env.NODE_ENV==='production'?'; Secure':''));
+ res.json({ok:true});
+});
 app.get('/healthz',(_req,res)=>res.json({ok:true,whatsapp:waStatus}));
 app.get('/api/status',(_req,res)=>res.json({whatsapp:waStatus,qr:qrDataUrl,products:(db.prepare('SELECT COUNT(*) n FROM products WHERE active=1').get() as any).n,sent:(db.prepare('SELECT COUNT(*) n FROM sends WHERE status=?').get('sent') as any).n,paused:setting('paused','false')==='true',lastCycle}));
 app.get('/api/products',(_req,res)=>res.json(db.prepare('SELECT * FROM products ORDER BY id DESC').all()));
