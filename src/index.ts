@@ -232,5 +232,5 @@ const server=app.listen(PORT,process.env.WEB_HOST||'0.0.0.0',()=>writeLog('info'
 void connectWhatsApp();
 cron.schedule('* * * * *',()=>{const last=Number(setting('last_cycle_at','0'));if(Date.now()-last>=INTERVAL_MINUTES*60000)void runCampaign()},{timezone:TZ});
 if(process.env.RUN_ON_START==='true')setTimeout(()=>void runCampaign(),5000);
-async function shutdown(){if(stopped)return;stopped=true;writeLog('info','Encerrando aplicação...');if(reconnectTimer)clearTimeout(reconnectTimer);server.close();try{sock?.end(undefined)}catch{}try{db.close()}catch{}process.exit(0);}
+async function shutdown(){if(stopped)return;stopped=true;writeLog('info','Encerrando aplicação...');if(reconnectTimer)clearTimeout(reconnectTimer);try{await new Promise<void>(resolve=>server.close(()=>resolve()))}catch{}try{sock?.end(undefined)}catch{}try{db.pragma('wal_checkpoint(TRUNCATE)');db.close()}catch{}process.exit(0);}
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
