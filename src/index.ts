@@ -112,7 +112,7 @@ app.post('/api/products',(req,res)=>{
 app.delete('/api/products/:id',(req,res)=>{db.prepare('UPDATE products SET active=0 WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.get('/api/agents',(_req,res)=>res.json(db.prepare('SELECT * FROM agents ORDER BY id DESC').all()));
 app.get('/api/groups',async(_req,res)=>{try{if(!sock||waStatus!=='conectado')return res.status(503).json({error:'WhatsApp desconectado'});const groups=await sock.groupFetchAllParticipating();res.json(Object.entries(groups).map(([jid,g]:any)=>({jid,name:g.subject||jid})));}catch(e){res.status(500).json({error:String(e)});}});
-app.post('/api/agents',(req,res)=>{const name=String(req.body?.name||'').trim().slice(0,80),jid=String(req.body?.group_jid||'').trim();if(!name||!/^\d{5,25}-\d{5,25}@g\.us$/.test(jid))return res.status(400).json({error:'Nome ou JID de grupo inválido.'});try{db.prepare('INSERT INTO agents(name,group_jid) VALUES(?,?)').run(name,jid);res.json({ok:true})}catch{res.status(409).json({error:'Grupo já cadastrado.'})}});
+app.post('/api/agents',(req,res)=>{const name=String(req.body?.name||'').trim().slice(0,80),jid=String(req.body?.group_jid||'').trim();if(!name||!/^\d{5,30}@g\.us$/.test(jid))return res.status(400).json({error:'Nome ou JID de grupo inválido.'});try{db.prepare('INSERT INTO agents(name,group_jid) VALUES(?,?)').run(name,jid);res.json({ok:true})}catch{res.status(409).json({error:'Grupo já cadastrado.'})}});
 app.post('/api/agents/:id/toggle',(req,res)=>{db.prepare('UPDATE agents SET enabled=1-enabled WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.get('/api/history',(_req,res)=>res.json(db.prepare('SELECT * FROM sends ORDER BY id DESC LIMIT 50').all()));
 app.get('/api/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY id DESC LIMIT 50').all()));
@@ -156,7 +156,7 @@ async function sendProduct(agent:any,product:any){
  const old=Number(item.original_price||0),price=Number(item.price||0),discount=old>price&&old>0?Math.round((1-price/old)*100):0;
  const title=String(item.title||'Produto Mercado Livre').slice(0,180);
  const slogan=templates[Math.floor(Math.random()*templates.length)];
- const message=[slogan,'',\`* \${title}*\` ,old>price?\`De: ~\${money(old)}~\`:'',\`Por: *\${money(price)}*\`,discount?\`🔥 \${discount}% de desconto\`:'',item.shipping?.free_shipping?'🚚 *Frete grátis*':'', '',product.affiliate_link,'','_Preço e disponibilidade podem mudar sem aviso._'].filter(Boolean).join('\\n');
+ const message=[slogan,'',\`*\${title}*\` ,old>price?\`De: ~\${money(old)}~\`:'',\`Por: *\${money(price)}*\`,discount?\`🔥 \${discount}% de desconto\`:'',item.shipping?.free_shipping?'🚚 *Frete grátis*':'', '',product.affiliate_link,'','_Preço e disponibilidade podem mudar sem aviso._'].filter(Boolean).join('\n');
  const recent=db.prepare('SELECT sent_at FROM sends WHERE item_id=? AND agent_id=? ORDER BY id DESC LIMIT 1').get(product.item_id,agent.id) as any;
  if(recent&&Date.now()-new Date(recent.sent_at+'Z').getTime()<COOLDOWN_DAYS*86400000)throw new Error('Produto em período de cooldown.');
  if(waStatus!=='conectado'||!sock)throw new Error('WhatsApp não está conectado.');
