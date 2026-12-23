@@ -211,7 +211,7 @@ async function sendProduct(agent:any,product:any){
 }
 async function runCampaign(){
  if(isRunning||setting('paused','false')==='true')return;
- isRunning=true;lastCycle=new Date().toISOString();
+ isRunning=true;lastCycle=new Date().toISOString();setSetting('last_cycle_at',String(Date.now()));
  try{
   const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:TZ,hour:'2-digit',hourCycle:'h23'}).format(new Date()));
   const inWindow=START_HOUR<=END_HOUR?hour>=START_HOUR&&hour<END_HOUR:hour>=START_HOUR||hour<END_HOUR;
@@ -227,7 +227,7 @@ async function runCampaign(){
 }
 const server=app.listen(PORT,process.env.WEB_HOST||'0.0.0.0',()=>writeLog('info',`Painel web iniciado na porta ${PORT}.`));
 void connectWhatsApp();
-cron.schedule('* * * * *',()=>{const now=new Date();if(now.getMinutes()%INTERVAL_MINUTES===0)void runCampaign()},{timezone:TZ});
+cron.schedule('* * * * *',()=>{const last=Number(setting('last_cycle_at','0'));if(Date.now()-last>=INTERVAL_MINUTES*60000)void runCampaign()},{timezone:TZ});
 if(process.env.RUN_ON_START==='true')setTimeout(()=>void runCampaign(),5000);
 async function shutdown(){if(stopped)return;stopped=true;writeLog('info','Encerrando aplicação...');if(reconnectTimer)clearTimeout(reconnectTimer);server.close();try{sock?.end(undefined)}catch{}try{db.close()}catch{}process.exit(0);}
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
