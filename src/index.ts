@@ -47,9 +47,10 @@ CREATE TABLE IF NOT EXISTS sends (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS web_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, failures INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, code_verifier TEXT);
 CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 `);
+try { db.exec('ALTER TABLE oauth_states ADD COLUMN code_verifier TEXT'); } catch (error) { if (!String(error).includes('duplicate column')) throw error; }
 const writeLog = (level: string, message: string) => {
  db.prepare('INSERT INTO logs(level,message) VALUES(?,?)').run(level, message);
  (log as any)[level]?.(message);
@@ -148,25 +149,31 @@ app.post('/api/logout',(req,res)=>{
 });
 app.get('/api/ml/authorize',(_req,res)=>{
  const clientId=process.env.ML_CLIENT_ID||'',redirectUri=process.env.ML_REDIRECT_URI||'';
- if(!clientId||!redirectUri)return res.status(400).json({error:'Configure ML_CLIENT_ID e ML_REDIRECT_URI no ambiente.'});
- const state=crypto.randomBytes(24).toString('hex');
- db.prepare('INSERT INTO oauth_states(state,expires_at) VALUES(?,?)').run(state,Date.now()+10*60*1000);
+ if(!clientId||!process.env.ML_CLIENT_SECRET||!redirectUri)return res.status(400).json({error:'Configure ML_CLIENT_ID, ML_CLIENT_SECRET e ML_REDIRECT_URI no .env.'});
+ let state=crypto.randomBytes(24).toString('hex');
+ const usePkce=String(process.env.ML_PKCE_ENABLED||'false').toLowerCase()==='true';
+ const verifier=usePkce?crypto.randomBytes(48).toString('base64url'):'';
+ const challenge=usePkce?crypto.createHash('sha256').update(verifier).digest('base64url'):'';
+ db.prepare('INSERT INTO oauth_states(state,expires_at,code_verifier) VALUES(?,?,?)').run(state,Date.now()+10*60*1000,verifier||null);
  db.prepare('DELETE FROM oauth_states WHERE expires_at<=?').run(Date.now());
  const url=new URL('https://auth.mercadolivre.com.br/authorization');
  url.searchParams.set('response_type','code');url.searchParams.set('client_id',clientId);url.searchParams.set('redirect_uri',redirectUri);url.searchParams.set('state',state);
- res.json({url:url.toString()});
+ if(usePkce){url.searchParams.set('code_challenge',challenge);url.searchParams.set('code_challenge_method','S256');}
+ res.json({url:url.toString(),pkce:usePkce});
 });
 app.get('/oauth/callback',async(req,res)=>{
  const code=String(req.query.code||''),state=String(req.query.state||'');
- const valid=db.prepare('SELECT 1 FROM oauth_states WHERE state=? AND expires_at>?').get(state,Date.now());
+ const authorization=db.prepare('SELECT code_verifier FROM oauth_states WHERE state=? AND expires_at>?').get(state,Date.now()) as any;
  db.prepare('DELETE FROM oauth_states WHERE state=?').run(state);
- if(!code||!valid)return res.status(400).send('Autorização inválida ou expirada. Volte ao painel e tente novamente.');
+ if(!code||!authorization)return res.status(400).send('Autorização inválida ou expirada. Volte ao painel e tente novamente.');
  try{
-  const response=await axios.post('https://api.mercadolibre.com/oauth/token',new URLSearchParams({grant_type:'authorization_code',client_id:process.env.ML_CLIENT_ID||'',client_secret:process.env.ML_CLIENT_SECRET||'',code,redirect_uri:process.env.ML_REDIRECT_URI||''}),{headers:{'content-type':'application/x-www-form-urlencoded'},timeout:20000});
+  const tokenParams=new URLSearchParams({grant_type:'authorization_code',client_id:process.env.ML_CLIENT_ID||'',client_secret:process.env.ML_CLIENT_SECRET||'',code,redirect_uri:process.env.ML_REDIRECT_URI||''});
+  if(authorization.code_verifier)tokenParams.set('code_verifier',authorization.code_verifier);
+  const response=await axios.post('https://api.mercadolibre.com/oauth/token',tokenParams,{headers:{'content-type':'application/x-www-form-urlencoded'},timeout:20000});
   setSetting('ml_access_token',response.data.access_token);setSetting('ml_refresh_token',response.data.refresh_token);setSetting('ml_token_expires',String(Date.now()+Number(response.data.expires_in||21600)*1000));
   writeLog('info','Conta do Mercado Livre autorizada e tokens salvos com segurança no banco local.');
   res.redirect('/');
- }catch(error){const detail=axios.isAxiosError(error)?JSON.stringify(error.response?.data||error.message):String(error);writeLog('error','Falha no OAuth do Mercado Livre: '+detail);res.status(400).send('Não foi possível concluir a autorização do Mercado Livre. Confira as credenciais e a URL de redirecionamento no painel de desenvolvedores.');}
+ }catch(error){const detail=axios.isAxiosError(error)?JSON.stringify(error.response?.data||error.message):String(error);writeLog('error','Falha na troca do código OAuth do Mercado Livre: '+detail);res.status(400).send('O Mercado Livre retornou o código à aplicação, mas a troca por token falhou. Abra Logs no painel para consultar o código de erro (sem expor credenciais).');}
 });
 app.get('/healthz',(_req,res)=>res.json({ok:true,whatsapp:waStatus}));
 app.get('/api/search',async(req,res)=>{
