@@ -47,6 +47,7 @@ Consulte [.env.example](.env.example). Variáveis principais:
 - `AUTH_DIR`: diretório da sessão Baileys.
 - `QUEUE_FILE`: arquivo JSON ou CSV importado ao iniciar.
 - `ML_CLIENT_ID`, `ML_CLIENT_SECRET`, `ML_REDIRECT_URI`: credenciais OAuth.
+- `ML_PKCE_ENABLED`: use `true` somente quando o fluxo PKCE estiver habilitado no DevCenter; o painel gera e valida automaticamente o verifier/challenge.
 - `ML_REFRESH_TOKEN` ou `ML_ACCESS_TOKEN`: token para consultar anúncios.
 - `TIMEZONE`, `INTERVAL_MINUTES`, `START_HOUR`, `END_HOUR`: frequência e janela de operação.
 
@@ -56,7 +57,7 @@ Para uso local gratuito, mantenha `DB_PATH=./data/bot.db`, `AUTH_DIR=./data/auth
 
 ## Autorização do Mercado Livre
 
-Crie uma aplicação no portal de desenvolvedores do Mercado Livre e configure a URL de redirecionamento OAuth. Para execução somente local, use o fluxo de autorização disponibilizado pelo painel/CLI e confira que a URL de callback cadastrada corresponde exatamente à configuração usada. Depois de autorizar, os tokens são armazenados no banco SQLite. O refresh token pode ser rotacionado; mantenha o banco persistente.
+Crie uma aplicação no portal de desenvolvedores do Mercado Livre e configure a URL de redirecionamento OAuth. Para execução somente local, use o fluxo de autorização disponibilizado pelo painel/CLI e confira que a URL de callback cadastrada corresponde exatamente à configuração usada. Se o PKCE estiver habilitado nas configurações da aplicação, defina `ML_PKCE_ENABLED=true`; caso contrário, mantenha `false`. Depois de autorizar, os tokens são armazenados no banco SQLite. O refresh token pode ser rotacionado; mantenha o banco persistente.
 
 O link de afiliado `meli.la` deve ser gerado na sua conta do programa de afiliados e inserido no cadastro do produto. A API oficial não oferece, neste projeto, geração automática desses links.
 
